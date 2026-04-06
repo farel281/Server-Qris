@@ -1,93 +1,76 @@
+// server.js
 const express = require('express');
-const app = express();
-const PORT = 3000;
+const cors = require('cors');
+const midtransClient = require('midtrans-client');
 
+const app = express();
+const PORT = process.env.PORT || 3000;
+
+app.use(cors());
 app.use(express.json());
+
+// ===== MIDTRANS CONFIG =====
+const coreApi = new midtransClient.CoreApi({
+    isProduction: false, // ganti true jika production
+    serverKey: process.env.MIDTRANS_SERVER_KEY,
+    clientKey: process.env.MIDTRANS_CLIENT_KEY
+});
 
 // simpan data pembayaran terakhir
 let lastPayment = null;
 
-
-
-
+// ===== UI HTML =====
 app.get('/', (req, res) => {
-res.send(`
-
+    res.send(`
 <!DOCTYPE html>
-<html class="dark" lang="en">
+<html>
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-
-<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;600;800&display=swap" rel="stylesheet"/>
-<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined" rel="stylesheet"/>
-
-<script src="https://cdn.tailwindcss.com"></script>
-
+<title>QRIS GEN Z</title>
 <style>
-body { font-family: 'Plus Jakarta Sans', sans-serif; }
-
-.crystalline-glass {
-    background: rgba(40, 48, 45, 0.4);
-    backdrop-filter: blur(24px);
+body {
+    margin: 0;
+    font-family: 'Poppins', sans-serif;
+    background: radial-gradient(circle at top, #1e1b4b, #020617);
+    color: white;
+    text-align: center;
 }
-
-.emerald-shimmer {
-    background: linear-gradient(135deg, #00A381, #E6FFF4, #80D8BD);
+.card {
+    margin-top: 80px;
+    display: inline-block;
+    padding: 40px;
+    border-radius: 25px;
+    backdrop-filter: blur(20px);
+    background: rgba(255,255,255,0.05);
+    border: 1px solid rgba(255,255,255,0.1);
+    box-shadow: 0 0 40px rgba(139,92,246,0.3);
+}
+.amount {
+    font-size: 65px;
+    margin: 20px 0;
+    background: linear-gradient(90deg, #a78bfa, #c084fc);
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
+    transition: 0.3s;
 }
-
-.glow {
-    animation: glow 0.5s ease;
-}
-
-@keyframes glow {
-    0% { transform: scale(1); }
-    50% { transform: scale(1.1); }
-    100% { transform: scale(1); }
+.status {
+    margin-top: 10px;
+    font-size: 16px;
+    color: #22d3ee;
 }
 </style>
 </head>
+<body>
 
-<body class="bg-black text-white min-h-screen flex items-center justify-center">
-
-<div class="text-center">
-
-    <!-- ICON -->
-    <div class="mb-6">
-        <span class="material-symbols-outlined text-6xl text-green-400">check_circle</span>
-    </div>
-
-    <!-- TITLE -->
-    <p class="text-xs tracking-widest text-gray-400">QRIS PAYMENT</p>
-    <h1 class="text-2xl font-bold mb-6">Payment Successful</h1>
-
-    <!-- CARD -->
-    <div id="card" class="crystalline-glass p-10 rounded-3xl border border-gray-700">
-
-        <p class="text-sm text-gray-400 mb-2">Amount Paid</p>
-
-        <div id="amount" class="text-5xl font-bold emerald-shimmer mb-6">
-            Rp 0
-        </div>
-
-        <p id="order" class="text-xs text-gray-500">
-            Menunggu transaksi...
-        </p>
-
-    </div>
-
+<div class="card">
+    <h2>QRIS PAYMENT</h2>
+    <div id="amount">Rp 0</div>
+    <div id="order">Menunggu transaksi...</div>
+    <div id="status">Standby</div>
 </div>
-
-<audio id="sound" src="https://www.soundjay.com/buttons/sounds/button-3.mp3"></audio>
 
 <script>
 let lastOrder = "";
-
-function formatRupiah(angka){
-    return angka.toLocaleString('id-ID');
-}
 
 async function loadData(){
     const res = await fetch('/cek');
@@ -95,26 +78,23 @@ async function loadData(){
 
     const amountEl = document.getElementById('amount');
     const orderEl = document.getElementById('order');
-    const card = document.getElementById('card');
-    const sound = document.getElementById('sound');
+    const statusEl = document.getElementById('status');
 
     if(data && data.amount){
-
         if(data.order_id !== lastOrder){
             lastOrder = data.order_id;
-
-            amountEl.classList.add("glow");
-            setTimeout(()=> amountEl.classList.remove("glow"), 500);
-
-            sound.play();
         }
 
-        amountEl.innerText = "Rp " + formatRupiah(data.amount);
+        amountEl.innerText = "Rp " + data.amount.toLocaleString();
         orderEl.innerText = data.order_id;
+        statusEl.innerText = "Pembayaran Berhasil ✨";
 
-    } else {
-        amountEl.innerText = "Rp 0";
-        orderEl.innerText = "Menunggu transaksi...";
+        // kembali ke standby 15 detik
+        setTimeout(() => {
+            amountEl.innerText = "Rp 0";
+            orderEl.innerText = "Menunggu transaksi...";
+            statusEl.innerText = "Standby";
+        }, 15000);
     }
 }
 
@@ -124,33 +104,30 @@ loadData();
 
 </body>
 </html>
-
-`);
+    `);
 });
 
-// ===== ENDPOINT UNTUK DATA =====
+// ===== Endpoint cek data =====
 app.get('/cek', (req, res) => {
     res.json(lastPayment);
 });
 
-// ===== WEBHOOK MIDTRANS =====
+// ===== Webhook Midtrans =====
 app.post('/webhook', (req, res) => {
-    console.log("🔥 WEBHOOK MASUK");
-    console.log(req.body);
+    console.log("🔥 WEBHOOK MASUK", req.body);
 
-    if (req.body.transaction_status === "settlement") {
+    if(req.body.transaction_status === "settlement"){
         lastPayment = {
             order_id: req.body.order_id,
             amount: parseInt(req.body.gross_amount)
         };
-
         console.log("PEMBAYARAN MASUK:", lastPayment);
     }
 
     res.sendStatus(200);
 });
 
-// ===== JALANKAN SERVER =====
+// ===== Jalankan server =====
 app.listen(PORT, () => {
-    console.log(`Server jalan di http://localhost:${PORT}`);
+    console.log(`Server jalan di port ${PORT}`);
 });
